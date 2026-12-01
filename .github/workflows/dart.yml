@@ -21,6 +21,16 @@ on:
         type: string
         required: false
         default: ""
+      sweeper_keep_file:
+        description: "Path (relative to directory) to a JSON file whose top-level keys are passed to `sweeper check --keep`. Globs allowed."
+        type: string
+        required: false
+        default: ""
+      sweeper_keep_path:
+        description: "jq path to the object whose keys are kept, e.g. `.strings` for an .xcstrings file."
+        type: string
+        required: false
+        default: "."
     secrets:
       ssh_key:
         description: "SSH key to pull private dependencies"
@@ -116,12 +126,19 @@ jobs:
             exit 0
           fi
           dart pub global activate sweeper
+          keep=()
+          if [ -n "$SWEEPER_KEEP_FILE" ]; then
+            keep=(--keep "$(jq -er --arg p "$SWEEPER_KEEP_PATH" 'getpath($p | ltrimstr(".") | split(".") | map(select(. != ""))) | keys | join(",")' "$SWEEPER_KEEP_FILE")")
+          fi
           result=0
-          dart pub global run sweeper check || result=1
+          dart pub global run sweeper check "${keep[@]}" || result=1
           dart pub global run sweeper sort
           if ! git diff --exit-code -- '*.arb'; then
             echo "❌ arb files are not sorted. Run 'sweeper sort' and commit the changes." >> "$GITHUB_STEP_SUMMARY"
             result=1
           fi
           exit $result
+        env:
+          SWEEPER_KEEP_PATH: ${{ inputs.sweeper_keep_path }}
+          SWEEPER_KEEP_FILE: ${{ inputs.sweeper_keep_file }}
         working-directory: ${{ inputs.directory }}
